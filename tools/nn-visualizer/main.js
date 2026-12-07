@@ -523,6 +523,142 @@ function resetCamera() {
   requestRender();
 }
 
+
+// --- Camera fly-through recording -----------------------------------------
+let flythroughActive = false;
+let flythroughRecorder = null;
+let flythroughChunks = [];
+
+const flythroughWaypoints = () => {
+  const block20Offset = getBlock20CameraOffset();
+  const compactBlock20Offset = getCompactBlock20CameraOffset();
+  return [
+    { name: 'Deep NN front', position: INITIAL_CAMERA_POSITION.toArray(), target: INITIAL_CAMERA_TARGET.toArray() },
+    { name: 'Deep NN side', position: [-74.89, 29.90, 94.31], target: [451.70, -57.60, -235.78] },
+    { name: 'Twixt board', position: [-42.02, 1.34, -0.73], target: [1.00, -1.00, -0.00] },
+    { name: 'Canonical board', position: [-27.83, 1.27, -0.51], target: [1.04, -0.30, -0.02] },
+    { name: 'Input front', position: [-25.10, 23.78, -3.62], target: [6.28, 1.20, -3.19] },
+    { name: 'Input top', position: [-1.65, 28.72, -1.83], target: [4.81, -2.66, -1.77] },
+    { name: 'Residual block 1', position: [45.85, 23.42, -39.95], target: [45.99, -0.37, 7.98] },
+    { name: 'Residual block 20', position: [95.63 + block20Offset, 17.58, -35.62], target: [95.46 + block20Offset, -16.98, 31.31] },
+    { name: 'Policy Conv', position: [1016.67 - compactBlock20Offset, 16.17, -27.11], target: [1016.51 - compactBlock20Offset, -14.66, 32.61] },
+    { name: 'Output', position: [152.88, 0.82, -8.79], target: [189.27, -2.02, 8.15] },
+  ];
+};
+
+function waitForFlythroughFrame() {
+  return new Promise(resolve => requestAnimationFrame(resolve));
+}
+
+async function animateCameraTo(position, target, durationMs) {
+  const startPosition = camera.position.clone();
+  const startTarget = controls.target.clone();
+  const endPosition = new THREE.Vector3(...position);
+  const endTarget = new THREE.Vector3(...target);
+  const startedAt = performance.now();
+
+  while (flythroughActive) {
+    const progress = Math.min(1, (performance.now() - startedAt) / durationMs);
+    const eased = progress * progress * (3 - 2 * progress);
+    camera.position.lerpVectors(startPosition, endPosition, eased);
+    controls.target.lerpVectors(startTarget, endTarget, eased);
+    controls.update();
+    updateCameraCoordinates();
+    requestRender();
+    if (progress >= 1) break;
+    await waitForFlythroughFrame();
+  }
+}
+
+async function startFlythroughRecording() {
+  if (flythroughActive) return;
+  if (!renderer.domElement.captureStream || typeof MediaRecorder === 'undefined') {
+    status.textContent = 'This browser does not support canvas video recording.';
+    return;
+  }
+
+  // Force the full 20-block layout before computing downstream camera offsets.
+  const intermediateToggle = document.querySelector('#toggle-residual-blocks-2-19');
+  intermediateToggle.checked = true;
+  setShowIntermediateResidualBlocks(true);
+  renderStep();
+
+  const stream = renderer.domElement.captureStream(30);
+  const mimeType = ['video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm']
+    .find(type => MediaRecorder.isTypeSupported(type));
+  if (!mimeType) {
+    stream.getTracks().forEach(track => track.stop());
+    status.textContent = 'This browser cannot encode WebM video.';
+    return;
+  }
+
+  flythroughChunks = [];
+  flythroughRecorder = new MediaRecorder(stream, { mimeType });
+  flythroughRecorder.addEventListener('dataavailable', event => {
+    if (event.data && event.data.size) flythroughChunks.push(event.data);
+  });
+  flythroughRecorder.addEventListener('stop', () => {
+    stream.getTracks().forEach(track => track.stop());
+    if (flythroughChunks.length) {
+      const blob = new Blob(flythroughChunks, { type: mimeType });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = 'twixtbot-network-flythrough.webm';
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      status.textContent = 'Fly-through recording saved as twixtbot-network-flythrough.webm.';
+    }
+    flythroughRecorder = null;
+    flythroughChunks = [];
+    document.querySelector('#record-flythrough').disabled = false;
+    document.querySelector('#stop-flythrough').disabled = true;
+  });
+
+  flythroughActive = true;
+  controls.enabled = false;
+  controls.enableDamping = false;
+  document.querySelector('#record-flythrough').disabled = true;
+  document.querySelector('#stop-flythrough').disabled = false;
+  status.textContent = 'Recording network fly-through…';
+  flythroughRecorder.start(250);
+
+  try {
+    for (const waypoint of flythroughWaypoints()) {
+      if (!flythroughActive) break;
+      status.textContent = 'Recording · ' + waypoint.name;
+      await animateCameraTo(waypoint.position, waypoint.target, 1400);
+      if (!flythroughActive) break;
+      // Hold each preset long enough to read its structures and labels.
+      const pauseUntil = performance.now() + 1100;
+      while (flythroughActive && performance.now() < pauseUntil) {
+        requestRender();
+        await waitForFlythroughFrame();
+      }
+    }
+  } finally {
+    flythroughActive = false;
+    controls.enabled = true;
+    controls.enableDamping = true;
+    if (flythroughRecorder && flythroughRecorder.state !== 'inactive') {
+      flythroughRecorder.stop();
+    }
+  }
+}
+
+function stopFlythroughRecording() {
+  if (!flythroughActive) return;
+  flythroughActive = false;
+  status.textContent = 'Stopping fly-through recording…';
+  if (flythroughRecorder && flythroughRecorder.state !== 'inactive') {
+    flythroughRecorder.stop();
+  }
+}
+
+document.querySelector('#record-flythrough').addEventListener('click', startFlythroughRecording);
+document.querySelector('#stop-flythrough').addEventListener('click', stopFlythroughRecording);
+// --------------------------------------------------------------------------
+
 function resizeRenderer() {
   const width = viewport.clientWidth;
   const height = viewport.clientHeight;
