@@ -63,13 +63,9 @@ export function createLabelHelpers(THREE, getSceneGroup) {
     sprite.userData.baseLabelScale = [scale[0], scale[1]];
     sprite.userData.isBigBlockLabel = isBigBlockLabel;
     sprite.visible = !isBigBlockLabel || bigLabelsVisible;
-    sprite.onBeforeRender = (_renderer, _scene, camera) => {
-      const base = sprite.userData.baseLabelScale;
-      const distance = camera.position.distanceTo(sprite.position);
-      // Keep labels readable as the camera pulls back, but cap the growth.
-      const distanceFactor = Math.min(2.0, Math.max(0.75, distance / 32));
-      sprite.scale.set(base[0] * distanceFactor, base[1] * distanceFactor, 1);
-    };
+    // Keep labels at their authored world-space size. In particular, do not
+    // enlarge them as the camera moves farther away.
+    sprite.onBeforeRender = null;
     sprite.scale.set(scale[0], scale[1], 1);
     getSceneGroup().add(sprite);
     return sprite;
