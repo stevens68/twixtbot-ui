@@ -210,6 +210,66 @@ def last_residual_output(checkpoint, tensors):
         return {"first": serialize(first), "last": serialize(output)}
 
 
+def residual_output_progression(checkpoint, tensors):
+    """Yield block 0 output, then the final residual-stack output."""
+    state = checkpoint["state_dict"]
+    config = checkpoint.get("config", {})
+    block_count = int(config.get("blocks", 0))
+    if int(config.get("channels", 0)) != 48 or block_count < 1:
+        raise ValueError("The checkpoint must contain 48-channel residual blocks.")
+
+    expected = {"pegs": (24, 24, 2), "links": (24, 24, 8), "locations": (24, 24, 2)}
+    inputs = {}
+    for name, shape in expected.items():
+        if name not in tensors:
+            raise ValueError(f"Missing {name} input tensor.")
+        value = torch.as_tensor(tensors[name], dtype=torch.float32)
+        if tuple(value.shape) != shape or not torch.isfinite(value).all():
+            raise ValueError(f"{name} must be a finite tensor with shape {shape}.")
+        inputs[name] = value.unsqueeze(0).permute(0, 3, 1, 2).contiguous()
+
+    def parameter(key):
+        if key not in state:
+            raise KeyError(f"Model checkpoint does not contain {key}.")
+        return state[key].detach().cpu()
+
+    def batch_norm(value, prefix):
+        return F.batch_norm(
+            value, parameter(prefix + ".running_mean"), parameter(prefix + ".running_var"),
+            parameter(prefix + ".weight"), parameter(prefix + ".bias"),
+            training=False, momentum=0.1, eps=float(config.get("bn_eps", 1e-3)),
+        )
+
+    def serialize(tensor):
+        return {
+            "shape": list(tensor.shape),
+            "values": tensor.tolist(),
+            "min": float(tensor.min()),
+            "max": float(tensor.max()),
+        }
+
+    with torch.inference_mode():
+        pegs = inputs["pegs"]
+        links = F.pad(inputs["links"], (1, 2, 1, 2))
+        locations = inputs["locations"]
+        stem = (
+            F.conv2d(locations, parameter("location.weight")) +
+            F.conv2d(pegs, parameter("pegs.weight"), padding=2) +
+            F.conv2d(links, parameter("links.weight"))
+        )
+        x = torch.abs(batch_norm(stem, "primary_bn"))
+        for index in range(block_count):
+            prefix = f"blocks.{index}"
+            h = F.conv2d(x, parameter(prefix + ".conv1.weight"), padding=2)
+            h = torch.abs(batch_norm(h, prefix + ".bn1"))
+            h = F.conv2d(h, parameter(prefix + ".conv2.weight"), padding=2)
+            h = torch.abs(batch_norm(h, prefix + ".bn2"))
+            x = h + x
+            if index == 0:
+                yield {"stage": "first", "output": serialize(x[0].permute(1, 2, 0).contiguous())}
+        yield {"stage": "last", "output": serialize(x[0].permute(1, 2, 0).contiguous())}
+
+
 class Handler(SimpleHTTPRequestHandler):
     # Keep local browser fetches on one TCP connection instead of paying a new
     # connection setup for every step through a long game. Every POST response
@@ -366,7 +426,7 @@ class Handler(SimpleHTTPRequestHandler):
 
     def do_POST(self):
         endpoint = urlparse(self.path).path
-        if endpoint not in ("/api/trace", "/api/t1", "/api/residual-output", "/api/position"):
+        if endpoint not in ("/api/trace", "/api/t1", "/api/residual-output", "/api/residual-progress", "/api/position"):
             self.send_error(404)
             return
         try:
@@ -376,6 +436,37 @@ class Handler(SimpleHTTPRequestHandler):
                 raise ValueError("Request body must be between 1 byte and 1 MB.")
             raw = self.rfile.read(length)
             read_done = time.perf_counter()
+
+            if endpoint == "/api/residual-progress":
+                payload = json.loads(raw)
+                progression_started = time.perf_counter()
+                self.send_response(200)
+                self.send_header("Content-Type", "application/x-ndjson; charset=utf-8")
+                self.send_header("Transfer-Encoding", "chunked")
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("X-Content-Type-Options", "nosniff")
+                self.end_headers()
+                try:
+                    for event in residual_output_progression(load_checkpoint(), payload.get("tensors", {})):
+                        chunk = (json.dumps(event, separators=(",", ":")) + "\\n").encode("utf-8")
+                        self.wfile.write(f"{len(chunk):X}\\r\\n".encode("ascii"))
+                        self.wfile.write(chunk)
+                        self.wfile.write(b"\\r\\n")
+                        self.wfile.flush()
+                    self.wfile.write(b"0\\r\\n\\r\\n")
+                    self.wfile.flush()
+                    print(
+                        "[NN perf server] endpoint=/api/residual-progress "
+                        f"total_ms={(time.perf_counter() - progression_started) * 1000:.1f}",
+                        flush=True,
+                    )
+                except Exception as exc:
+                    chunk = (json.dumps({"stage": "error", "error": str(exc)}, separators=(",", ":")) + "\\n").encode("utf-8")
+                    self.wfile.write(f"{len(chunk):X}\\r\\n".encode("ascii"))
+                    self.wfile.write(chunk)
+                    self.wfile.write(b"\\r\\n0\\r\\n\\r\\n")
+                    self.wfile.flush()
+                return
 
             snapshot_ms = 0.0
             residual_ms = 0.0
