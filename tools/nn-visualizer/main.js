@@ -89,7 +89,6 @@ let currentPlayerName = "Black";
 let residualBlock0Output = null;
 let residualBlock0OutputError = null;
 let residualBlockLastOutput = null;
-let colorTanhA = 0;
 
 scene.add(staticSceneGroup);
 scene.add(inputStaticTensorGroup);
@@ -317,7 +316,7 @@ const { logLinkEncodingDiagnostic, logFullInputTensorValidation } =
 
 
 const {
-  drawInputs, drawFilters, drawOutput, refreshTensorColors, setResidualFiltersVisible,
+  drawInputs, drawFilters, drawOutput, setResidualFiltersVisible,
   setShowIntermediateResidualBlocks, getBlock20CameraOffset, getCompactBlock20CameraOffset,
   setSelectedResidualBlock, pickResidualBlock,
 } = createTensorRenderer({
@@ -331,7 +330,7 @@ const {
     drawSampleBoard, drawEffectiveBoard,
     logLinkEncodingDiagnostic, logFullInputTensorValidation,
     calculateConvolutionOutput, addLabel, addFormulaLabel,
-    getColorTanhA: () => colorTanhA,
+    getColorTanhA: () => 0,
     addAnnotationLabel, addAnnotationFormulaLabel,
   });
 
@@ -814,8 +813,8 @@ document.querySelector('#toggle-explanation').addEventListener('click', () => {
 });
 document.querySelector('#reset-camera').addEventListener('click', resetCamera);
 document.querySelector('#camera-deep-nn-side').addEventListener('click', () => setCameraPreset(
-  [-50.94, 21.84, 35.21],
-  [5.46, 0.36, 3.92],
+  [-74.89, 29.90, 94.31],
+  [451.70, -57.60, -235.78],
 ));
 document.querySelector('#camera-input-board').addEventListener('click', () => setCameraPreset(
   [-42.02, 1.34, -0.73], [1.00, -1.00, -0.00],
@@ -863,15 +862,6 @@ document.querySelector('#toggle-residual-blocks-2-19').addEventListener('change'
   // residual stack after its layout changes.
   if (lastCameraPreset === 'residual-block-20') setResidualBlock20CameraPreset();
   else if (lastCameraPreset === 'policy-conv1') setPolicyConv1CameraPreset();
-});
-const tanhSlider = document.querySelector('#tanh-a');
-const tanhValue = document.querySelector('#tanh-a-value');
-tanhSlider.addEventListener('input', () => {
-  colorTanhA = Number(tanhSlider.value);
-  tanhValue.value = colorTanhA.toFixed(2);
-  tanhValue.textContent = colorTanhA.toFixed(2);
-  refreshTensorColors();
-  renderStep();
 });
 const bigLabelsToggle = document.querySelector('#toggle-big-labels');
 bigLabelsToggle.addEventListener('change', () => {
