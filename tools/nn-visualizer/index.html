@@ -76,11 +76,7 @@
           <button id="reset-camera" class="quiet">Deep NN front</button>
           <button id="camera-deep-nn-side" class="quiet">Deep NN side</button>
         </div>
-        <div class="camera-primary-presets">
-          <button id="record-flythrough" class="quiet">Record fly-through</button>
-          <button id="stop-flythrough" class="quiet" disabled>Stop recording</button>
-        </div>
-        <div class="camera-presets" aria-label="Camera presets">
+<div class="camera-presets" aria-label="Camera presets">
           <button id="camera-input-board" class="quiet">Twixt board</button>
           <button id="camera-effective-board" class="quiet">Canonical board</button>
           <button id="camera-input-front" class="quiet">Input front</button>
@@ -102,6 +98,7 @@
       <div id="camera-coordinates" class="camera-coordinates" aria-live="polite">Camera  x —  y —  z —
 Target  x —  y —  z —</div>
       <p id="status" class="status" role="status">Demo data ready.</p>
+      <button id="record-flythrough" class="quiet full-width flight-button">Flight</button>
     </aside>
 
     <section class="visual-panel" aria-label="3D visualization">
@@ -141,6 +138,6 @@ Target  x —  y —  z —</div>
       </details>
     </aside>
   </main>
-  <script type="module" src="./main.js?v=20261208-network-flythrough-v1"></script>
+  <script type="module" src="./main.js?v=20261208-flight-button-v1"></script>
 </body>
 </html>
