@@ -2,7 +2,7 @@ import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.m
 import { OrbitControls } from 'https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/controls/OrbitControls.js';
 import { createTensor3, flattenTensor } from './tensor-utils.js';
 import { encodeGameInputs } from './game-encoding.js?v=20261031-game-encoding-v1';
-import { createSnapshotClient } from './snapshot-client.js?v=20261031-snapshot-client-v2';
+import { createSnapshotClient } from './snapshot-client.js?v=20261208-immediate-board-update-v1';
 import { loadTrainedModelWeights } from './model-weight-client.js?v=20261031-policy-conv1-v2';
 import { createBoardInteraction } from './board-interaction.js?v=20261208-hole-plane-projection-v1';
 import { createDemoData, calculateConvolutionOutput as calculateConvolution, validateResidualBlockPayload } from './model-data.js?v=20261031-policy-conv1-v2';
@@ -144,7 +144,7 @@ if (typeof PerformanceObserver !== 'undefined' &&
   }
 }
 
-const { requestSnapshot, requestPosition } = createSnapshotClient({
+const { requestSnapshot, requestPosition, requestResidualOutput } = createSnapshotClient({
   recordPerf: (label, metrics) => nnPerf.record(label, metrics),
 });
 
@@ -157,14 +157,16 @@ async function playInteractiveMove(coordinate) {
   const nextMoves = gameMoves.slice(0, gamePly).concat(coordinate);
   interactiveMovePending = true;
   try {
-    // Let the backend validate the move before changing the displayed game.
-    await requestSnapshot(nextMoves);
+    // This single snapshot both validates the move and supplies the board and
+    // input tensors. Render it immediately; neural activations are requested
+    // separately in the background by loadGamePosition().
+    const snapshot = await requestSnapshot(nextMoves);
     if (operationId !== gameOperationRequest) return;
     gameMoves = nextMoves;
     trajectoryEditor.value = gameMoves.join(' ');
     appliedTrajectory = trajectoryEditor.value.trim();
     updateApplyButtonState();
-    await loadGamePosition(gameMoves.length);
+    await loadGamePosition(gameMoves.length, { snapshot });
     if (operationId !== gameOperationRequest) return;
     status.textContent = 'Played ' + coordinate + '. ' + currentPlayerName.toLowerCase() +
       ' to move; board and input tensors updated.';
@@ -579,7 +581,7 @@ applyChangesButton.addEventListener('click', async () => {
   }
 });
 
-async function loadGamePosition(ply) {
+async function loadGamePosition(ply, { snapshot: suppliedSnapshot = null } = {}) {
   // A position request may still be in flight when Reset Game or another
   // navigation action starts. Only the newest request may update the scene;
   // otherwise an older response can restore pegs after the board was cleared.
@@ -589,9 +591,12 @@ async function loadGamePosition(ply) {
   // Rebuild the authoritative backend position from the move prefix. This
   // makes Back an undo and Forward a redo, including captures/links and the
   // model's perspective-dependent input encoding.
-  const position = demoModel.weights.residualBlock0
-    ? await requestPosition(gameMoves.slice(0, ply))
-    : { snapshot: await requestSnapshot(gameMoves.slice(0, ply)), residualBlock0Output: null };
+  const deferredResidualOutput = Boolean(suppliedSnapshot && demoModel.weights.residualBlock0);
+  const position = suppliedSnapshot
+    ? { snapshot: suppliedSnapshot, residualBlock0Output: null, residualBlockLastOutput: null }
+    : (demoModel.weights.residualBlock0
+      ? await requestPosition(gameMoves.slice(0, ply))
+      : { snapshot: await requestSnapshot(gameMoves.slice(0, ply)), residualBlock0Output: null });
   const requestWaitMs = performance.now() - requestStarted;
   if (requestId !== positionLoadRequest) {
     nnPerf.record('discardStalePosition', {
@@ -631,7 +636,7 @@ async function loadGamePosition(ply) {
   residualBlock0Output = null;
   residualBlockLastOutput = null;
   residualBlock0OutputError = null;
-  if (demoModel.weights.residualBlock0) {
+  if (demoModel.weights.residualBlock0 && position.residualBlock0Output) {
     const residualStarted = performance.now();
     try {
       const outputPayload = position.residualBlock0Output;
@@ -695,7 +700,39 @@ async function loadGamePosition(ply) {
     renderStepCallMs: Number(renderStepCallMs.toFixed(2)),
     navigationAndStatusMs: Number(navigationAndStatusMs.toFixed(2)),
     totalMs: Number((performance.now() - loadStarted).toFixed(2)),
+    snapshotSupplied: Boolean(suppliedSnapshot),
   });
+
+  // The board, input tensors, and move list are now visible. Calculate the
+  // first residual activation independently so the full /api/position request
+  // (which recomputes the snapshot and every residual block) is unnecessary.
+  if (deferredResidualOutput) {
+    const activationStarted = performance.now();
+    requestResidualOutput(suppliedSnapshot.tensors).then((outputPayload) => {
+      if (requestId !== positionLoadRequest) return;
+      const values = outputPayload.values;
+      if (outputPayload.shape?.join('x') !== '24x24x48' ||
+          !Array.isArray(values) || values.length !== 24 ||
+          values.some(row => !Array.isArray(row) || row.length !== 24 ||
+            row.some(cell => !Array.isArray(cell) || cell.length !== 48 ||
+              cell.some(value => !Number.isFinite(Number(value)))))) {
+        throw new Error('The backend returned an invalid 24×24×48 output tensor.');
+      }
+      residualBlock0Output = values;
+      data.residualBlock0Output = values;
+      residualBlock0OutputError = null;
+      renderStep();
+      nnPerf.record('deferredResidualOutput', {
+        ply,
+        totalMs: Number((performance.now() - activationStarted).toFixed(2)),
+      });
+    }).catch((error) => {
+      if (requestId !== positionLoadRequest) return;
+      residualBlock0OutputError = error.message;
+      console.error('[NN visualizer] Could not calculate residual block 0 output:', error);
+      status.textContent = 'Board updated; residual block 1 output unavailable: ' + error.message;
+    });
+  }
 }
 
 function updateGameNavigation() {
