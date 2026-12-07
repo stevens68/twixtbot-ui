@@ -65,7 +65,6 @@ export function createLabelHelpers(THREE, getSceneGroup) {
     sprite.visible = !isBigBlockLabel || bigLabelsVisible;
     // Keep labels at their authored world-space size. In particular, do not
     // enlarge them as the camera moves farther away.
-    sprite.onBeforeRender = null;
     sprite.scale.set(scale[0], scale[1], 1);
     getSceneGroup().add(sprite);
     return sprite;
