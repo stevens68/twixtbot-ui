@@ -14,7 +14,8 @@ export function createBoardInteraction({
 }) {
   const boardSpacing = 0.34;
   const boardWorldSize = (boardSize - 1) * boardSpacing;
-  const boardX = -26.675 + 0.026;
+  // Match the sample board's hole plane exactly (board-renderer.js).
+  const boardX = -27.8225 + 0.026;
   // Match the exact Y/Z origin used by board-renderer.js.
   const boardStartY = -0.287 - boardWorldSize / 2;
   const boardStartZ = -0.2545 - boardWorldSize / 2;
