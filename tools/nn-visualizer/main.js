@@ -144,7 +144,7 @@ if (typeof PerformanceObserver !== 'undefined' &&
   }
 }
 
-const { requestSnapshot, requestPosition, requestResidualOutput } = createSnapshotClient({
+const { requestSnapshot, requestPosition, requestResidualProgress } = createSnapshotClient({
   recordPerf: (label, metrics) => nnPerf.record(label, metrics),
 });
 
@@ -711,30 +711,36 @@ async function loadGamePosition(ply, { snapshot: suppliedSnapshot = null } = {})
   // (which recomputes the snapshot and every residual block) is unnecessary.
   if (deferredResidualOutput) {
     const activationStarted = performance.now();
-    requestResidualOutput(suppliedSnapshot.tensors).then((outputPayload) => {
+    requestResidualProgress(suppliedSnapshot.tensors, (stage, outputPayload) => {
       if (requestId !== positionLoadRequest) return;
-      const values = outputPayload.values;
-      if (outputPayload.shape?.join('x') !== '24x24x48' ||
+      const values = outputPayload?.values;
+      if (outputPayload?.shape?.join('x') !== '24x24x48' ||
           !Array.isArray(values) || values.length !== 24 ||
           values.some(row => !Array.isArray(row) || row.length !== 24 ||
             row.some(cell => !Array.isArray(cell) || cell.length !== 48 ||
               cell.some(value => !Number.isFinite(Number(value)))))) {
-        throw new Error('The backend returned an invalid 24×24×48 output tensor.');
+        throw new Error('The backend returned an invalid 24×24×48 output tensor for stage ' + stage + '.');
       }
-      residualBlock0Output = values;
-      data.residualBlock0Output = values;
-      residualBlock0OutputError = null;
+
+      if (stage === 'first') {
+        residualBlock0Output = values;
+        data.residualBlock0Output = values;
+      } else {
+        residualBlockLastOutput = values;
+        data.residualBlockLastOutput = values;
+      }
       renderStep();
-      nnPerf.record('deferredResidualOutput', {
+      nnPerf.record('progressiveResidualRender', {
         ply,
+        stage,
         totalMs: Number((performance.now() - activationStarted).toFixed(2)),
       });
     }).catch((error) => {
       if (requestId !== positionLoadRequest) return;
       residualBlock0OutputError = error.message;
-      console.error('[NN visualizer] Could not calculate residual block 0 output:', error);
-      status.textContent = 'Board updated; residual block 1 output unavailable: ' + error.message;
-    });
+      console.error('[NN visualizer] Could not calculate progressive residual outputs:', error);
+      status.textContent = 'Board updated; residual network output unavailable: ' + error.message;
+    });;
   }
 }
 
