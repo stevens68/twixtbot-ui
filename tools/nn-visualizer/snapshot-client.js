@@ -123,7 +123,7 @@ export function createSnapshotClient({ recordPerf, cacheLimit = 128 }) {
       if (done) break;
       received += value.byteLength;
       pending += decoder.decode(value, { stream: true });
-      const lines = pending.split('\\n');
+      const lines = pending.split('\n');
       pending = lines.pop();
       for (const line of lines) consumeLine(line);
     }
