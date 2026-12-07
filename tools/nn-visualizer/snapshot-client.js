@@ -212,5 +212,5 @@ export function createSnapshotClient({ recordPerf, cacheLimit = 128 }) {
     return value;
   }
 
-  return { requestSnapshot, requestPosition, requestResidualOutput };
+  return { requestSnapshot, requestPosition, requestResidualProgress };
 }
