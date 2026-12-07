@@ -612,14 +612,14 @@ async function startFlythroughRecording() {
     flythroughRecorder = null;
     flythroughChunks = [];
     document.querySelector('#record-flythrough').disabled = false;
-    document.querySelector('#stop-flythrough').disabled = true;
+    
   });
 
   flythroughActive = true;
   controls.enabled = false;
   controls.enableDamping = false;
   document.querySelector('#record-flythrough').disabled = true;
-  document.querySelector('#stop-flythrough').disabled = false;
+  
   status.textContent = 'Recording network fly-through…';
   flythroughRecorder.start(250);
 
@@ -646,17 +646,7 @@ async function startFlythroughRecording() {
   }
 }
 
-function stopFlythroughRecording() {
-  if (!flythroughActive) return;
-  flythroughActive = false;
-  status.textContent = 'Stopping fly-through recording…';
-  if (flythroughRecorder && flythroughRecorder.state !== 'inactive') {
-    flythroughRecorder.stop();
-  }
-}
-
 document.querySelector('#record-flythrough').addEventListener('click', startFlythroughRecording);
-document.querySelector('#stop-flythrough').addEventListener('click', stopFlythroughRecording);
 // --------------------------------------------------------------------------
 
 function resizeRenderer() {
