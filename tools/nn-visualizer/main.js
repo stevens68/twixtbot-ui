@@ -679,11 +679,8 @@ async function loadGamePosition(ply, { snapshot: suppliedSnapshot = null } = {})
     }
   }
   const residualValidationMs = performance.now() - residualValidationStarted;
-  // Rebuild whichever visualization is currently selected, not just Inputs.
-  // Keep the camera and selected tab stable while the board/tensors change.
-  const renderStarted = performance.now();
-  renderStep();
-  const renderStepCallMs = performance.now() - renderStarted;
+  // Update the move list and controls before rebuilding the heavier 3D scene.
+  // This keeps the game UI in sync as soon as the validated snapshot is applied.
   const navigationStarted = performance.now();
   updateGameNavigation();
   status.textContent = 'Game position ' + gamePly + '/' + gameMoves.length +
@@ -691,6 +688,12 @@ async function loadGamePosition(ply, { snapshot: suppliedSnapshot = null } = {})
     (residualBlock0OutputError ? ' | Residual block 1 output unavailable: ' + residualBlock0OutputError : '') +
     '. Board and input tensors updated. ' + modelWeightStatus;
   const navigationAndStatusMs = performance.now() - navigationStarted;
+
+  // Rebuild whichever visualization is currently selected, not just Inputs.
+  // Keep the camera and selected tab stable while the board/tensors change.
+  const renderStarted = performance.now();
+  renderStep();
+  const renderStepCallMs = performance.now() - renderStarted;
   nnPerf.record('loadGamePosition', {
     ply,
     moves: gameMoves.length,
