@@ -87,20 +87,54 @@ export function createSnapshotClient({ recordPerf, cacheLimit = 128 }) {
     return result;
   }
 
-  async function requestResidualOutput(tensors) {
+  async function requestResidualProgress(tensors, onUpdate) {
     const started = performance.now();
-    const response = await fetch('/api/residual-output', {
+    const response = await fetch('/api/residual-progress', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ tensors }),
     });
-    const result = await response.json();
-    if (!response.ok) throw new Error(result.error || response.statusText);
-    recordPerf('requestResidualOutput', {
-      headersAndBodyMs: Number((performance.now() - started).toFixed(2)),
-      responseBytes: new TextEncoder().encode(JSON.stringify(result)).length,
+    if (!response.ok) {
+      const errorText = await response.text();
+      let message = response.statusText;
+      try { message = JSON.parse(errorText).error || message; } catch {}
+      throw new Error(message);
+    }
+    if (!response.body) throw new Error('The browser does not support streamed residual output.');
+
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let pending = '';
+    let received = 0;
+    let stages = 0;
+    const consumeLine = (line) => {
+      if (!line.trim()) return;
+      const event = JSON.parse(line);
+      if (event.stage === 'error') throw new Error(event.error || 'Residual inference failed.');
+      if (event.stage !== 'first' && event.stage !== 'last') {
+        throw new Error('The backend returned an unknown residual-output stage.');
+      }
+      stages += 1;
+      onUpdate(event.stage, event.output);
+    };
+
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      received += value.byteLength;
+      pending += decoder.decode(value, { stream: true });
+      const lines = pending.split('\\n');
+      pending = lines.pop();
+      for (const line of lines) consumeLine(line);
+    }
+    pending += decoder.decode();
+    if (pending.trim()) consumeLine(pending);
+    if (stages !== 2) throw new Error('The backend did not return both residual-output stages.');
+    recordPerf('requestResidualProgress', {
+      stages,
+      responseBytes: received,
+      totalMs: Number((performance.now() - started).toFixed(2)),
     });
-    return result;
   }
 
   async function requestPosition(moves) {
