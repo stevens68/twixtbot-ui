@@ -448,12 +448,12 @@ class Handler(SimpleHTTPRequestHandler):
                 self.end_headers()
                 try:
                     for event in residual_output_progression(load_checkpoint(), payload.get("tensors", {})):
-                        chunk = (json.dumps(event, separators=(",", ":")) + "\\n").encode("utf-8")
-                        self.wfile.write(f"{len(chunk):X}\\r\\n".encode("ascii"))
+                        chunk = (json.dumps(event, separators=(",", ":")) + "\n").encode("utf-8")
+                        self.wfile.write(f"{len(chunk):X}\r\n".encode("ascii"))
                         self.wfile.write(chunk)
-                        self.wfile.write(b"\\r\\n")
+                        self.wfile.write(b"\r\n")
                         self.wfile.flush()
-                    self.wfile.write(b"0\\r\\n\\r\\n")
+                    self.wfile.write(b"0\r\n\r\n")
                     self.wfile.flush()
                     print(
                         "[NN perf server] endpoint=/api/residual-progress "
@@ -461,10 +461,10 @@ class Handler(SimpleHTTPRequestHandler):
                         flush=True,
                     )
                 except Exception as exc:
-                    chunk = (json.dumps({"stage": "error", "error": str(exc)}, separators=(",", ":")) + "\\n").encode("utf-8")
-                    self.wfile.write(f"{len(chunk):X}\\r\\n".encode("ascii"))
+                    chunk = (json.dumps({"stage": "error", "error": str(exc)}, separators=(",", ":")) + "\n").encode("utf-8")
+                    self.wfile.write(f"{len(chunk):X}\r\n".encode("ascii"))
                     self.wfile.write(chunk)
-                    self.wfile.write(b"\\r\\n0\\r\\n\\r\\n")
+                    self.wfile.write(b"\r\n0\r\n\r\n")
                     self.wfile.flush()
                 return
 
