@@ -4,7 +4,7 @@ import { createTensor3, flattenTensor } from './tensor-utils.js';
 import { encodeGameInputs } from './game-encoding.js?v=20261031-game-encoding-v1';
 import { createSnapshotClient } from './snapshot-client.js?v=20261031-snapshot-client-v2';
 import { loadTrainedModelWeights } from './model-weight-client.js?v=20261031-policy-conv1-v2';
-import { createBoardInteraction } from './board-interaction.js?v=20261031-grid-origin-v2';
+import { createBoardInteraction } from './board-interaction.js?v=20261208-hole-plane-projection-v1';
 import { createDemoData, calculateConvolutionOutput as calculateConvolution, validateResidualBlockPayload } from './model-data.js?v=20261031-policy-conv1-v2';
 import { createLabelHelpers } from './labels.js?v=20261208-fix-sprite-render-hook-v1';
 import { createBoardRenderer } from './renderer/board-renderer.js?v=20261108-immediate-link-rendering-v1';
