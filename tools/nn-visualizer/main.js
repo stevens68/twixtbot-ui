@@ -2,7 +2,7 @@ import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.m
 import { OrbitControls } from 'https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/controls/OrbitControls.js';
 import { createTensor3, flattenTensor } from './tensor-utils.js';
 import { encodeGameInputs } from './game-encoding.js?v=20261031-game-encoding-v1';
-import { createSnapshotClient } from './snapshot-client.js?v=20261208-immediate-board-update-v1';
+import { createSnapshotClient } from './snapshot-client.js?v=20261208-progressive-residual-output-v1';
 import { loadTrainedModelWeights } from './model-weight-client.js?v=20261031-policy-conv1-v2';
 import { createBoardInteraction } from './board-interaction.js?v=20261208-hole-plane-projection-v1';
 import { createDemoData, calculateConvolutionOutput as calculateConvolution, validateResidualBlockPayload } from './model-data.js?v=20261031-policy-conv1-v2';
@@ -740,7 +740,7 @@ async function loadGamePosition(ply, { snapshot: suppliedSnapshot = null } = {})
       residualBlock0OutputError = error.message;
       console.error('[NN visualizer] Could not calculate progressive residual outputs:', error);
       status.textContent = 'Board updated; residual network output unavailable: ' + error.message;
-    });;
+    });
   }
 }
 
