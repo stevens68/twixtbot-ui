@@ -87,6 +87,22 @@ export function createSnapshotClient({ recordPerf, cacheLimit = 128 }) {
     return result;
   }
 
+  async function requestResidualOutput(tensors) {
+    const started = performance.now();
+    const response = await fetch('/api/residual-output', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ tensors }),
+    });
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error || response.statusText);
+    recordPerf('requestResidualOutput', {
+      headersAndBodyMs: Number((performance.now() - started).toFixed(2)),
+      responseBytes: new TextEncoder().encode(JSON.stringify(result)).length,
+    });
+    return result;
+  }
+
   async function requestPosition(moves) {
     const cacheKey = JSON.stringify({ moves, allow_scl: false, allow_swap: true });
     if (positionCache.has(cacheKey)) {
@@ -162,5 +178,5 @@ export function createSnapshotClient({ recordPerf, cacheLimit = 128 }) {
     return value;
   }
 
-  return { requestSnapshot, requestPosition };
+  return { requestSnapshot, requestPosition, requestResidualOutput };
 }
